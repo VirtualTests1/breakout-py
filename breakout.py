@@ -42,6 +42,7 @@ class Block:
         self.height = 20
         self.id = canvas.create_rectangle(0, 0, self.width, self.height, fill=self.color, outline='white')
         self.canvas.move(self.id, x, y)
+        self._pos = None
         self.update_color()
 
     def update_color(self):
@@ -71,7 +72,9 @@ class Block:
         return False
 
     def get_pos(self):
-        return self.canvas.coords(self.id)
+        if self._pos is None:
+            self._pos = self.canvas.coords(self.id)
+        return self._pos
 
 
 class PowerUp:
@@ -191,10 +194,28 @@ class Ball:
         paddle_pos = self.canvas.coords(self.paddle.id)
         if is_intersect(pos, paddle_pos) and self.y > 0:
             self.y = -abs(self.y)
+            
+            ball_center_x = (pos[0] + pos[2]) / 2
+            paddle_left = paddle_pos[0]
+            paddle_right = paddle_pos[2]
+            paddle_center_x = (paddle_left + paddle_right) / 2
+            paddle_width = paddle_right - paddle_left
+            
+            offset_ratio = (ball_center_x - paddle_center_x) / (paddle_width / 2)
+            offset_ratio = max(-1.0, min(1.0, offset_ratio))
+            
+            max_x_speed = abs(self.speed) * 1.5
+            base_x_speed = offset_ratio * max_x_speed
+            
             if self.paddle.direction == 'left':
-                self.x = -abs(self.speed)
+                base_x_speed -= abs(self.speed) * 0.3
             elif self.paddle.direction == 'right':
-                self.x = abs(self.speed)
+                base_x_speed += abs(self.speed) * 0.3
+            
+            self.x = max(-max_x_speed, min(max_x_speed, base_x_speed))
+            
+            if abs(self.x) < 0.1:
+                self.x = 0.1 if base_x_speed >= 0 else -0.1
         
         return True
 
@@ -427,6 +448,11 @@ class Breakout(tkinter.Tk):
         self.bullets = []
         self.blocks = []
         
+        self._last_score = None
+        self._last_level = None
+        self._last_lives = None
+        self._last_cooldown = None
+        
         self.level_layouts = self.create_level_layouts()
         
         self.create_ui()
@@ -591,15 +617,27 @@ class Breakout(tkinter.Tk):
         self.bullets = []
 
     def update_ui(self):
-        self.score_label.config(text=f'分数: {self.paddle.score}')
-        self.level_label.config(text=f'关卡: {self.current_level}')
-        self.lives_label.config(text=f'生命: {self.paddle.lives}')
+        if self._last_score != self.paddle.score:
+            self.score_label.config(text=f'分数: {self.paddle.score}')
+            self._last_score = self.paddle.score
         
-        if self.paddle.can_shoot:
-            self.cooldown_label.config(text='子弹: 就绪')
-        else:
-            remaining = (self.paddle.bullet_cooldown / self.paddle.bullet_max_cooldown) * 100
-            self.cooldown_label.config(text=f'子弹: {int(remaining)}%')
+        if self._last_level != self.current_level:
+            self.level_label.config(text=f'关卡: {self.current_level}')
+            self._last_level = self.current_level
+        
+        if self._last_lives != self.paddle.lives:
+            self.lives_label.config(text=f'生命: {self.paddle.lives}')
+            self._last_lives = self.paddle.lives
+        
+        current_cooldown_state = (self.paddle.can_shoot, self.paddle.bullet_cooldown)
+        if self._last_cooldown != current_cooldown_state:
+            if self.paddle.can_shoot:
+                self.cooldown_label.config(text='子弹: 就绪')
+            else:
+                progress = 100 - int((self.paddle.bullet_cooldown / self.paddle.bullet_max_cooldown) * 100)
+                progress = max(0, min(100, progress))
+                self.cooldown_label.config(text=f'子弹: {progress}%')
+            self._last_cooldown = current_cooldown_state
 
     def apply_powerup(self, powerup_type):
         if powerup_type == 'paddle_grow':
