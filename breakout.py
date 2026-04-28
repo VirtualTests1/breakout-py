@@ -5,7 +5,13 @@ import json
 import os
 
 
+def is_valid_rect(rect):
+    return isinstance(rect, list) and len(rect) == 4
+
+
 def is_intersect(rect1, rect2):
+    if not is_valid_rect(rect1) or not is_valid_rect(rect2):
+        return False
     return rect1[2] >= rect2[0] and rect1[0] <= rect2[2] and rect1[3] >= rect2[1] and rect1[1] <= rect2[3]
 
 
@@ -130,17 +136,19 @@ class Ball:
     def hit_block(self, pos):
         hit_blocks = []
         for block in self.blocks[:]:
-            if is_intersect(pos, block.get_pos()):
-                hit_blocks.append(block)
+            block_pos = block.get_pos()
+            if is_intersect(pos, block_pos):
+                hit_blocks.append((block, block_pos))
         
-        for block in hit_blocks:
+        for block, block_pos in hit_blocks:
             destroyed = block.hit()
             if destroyed:
                 self.canvas.delete(block.id)
-                self.blocks.remove(block)
+                if block in self.blocks:
+                    self.blocks.remove(block)
                 self.paddle.score += block.score
                 if random.random() < 0.3:
-                    self.spawn_powerup(block.get_pos())
+                    self.spawn_powerup(block_pos)
         
         if self.is_penetrating:
             return False
@@ -148,6 +156,8 @@ class Ball:
         return len(hit_blocks) > 0
 
     def spawn_powerup(self, block_pos):
+        if not is_valid_rect(block_pos):
+            return
         types = list(POWERUP_TYPES.keys())
         powerup_type = random.choice(types)
         x = (block_pos[0] + block_pos[2]) / 2
@@ -157,6 +167,9 @@ class Ball:
     def draw(self):
         self.canvas.move(self.id, self.x, self.y)
         pos = self.canvas.coords(self.id)
+        
+        if not is_valid_rect(pos):
+            return True
         
         if self.is_penetrating:
             self.penetrate_timer -= 1
@@ -214,10 +227,11 @@ class Paddle:
 
     def draw(self):
         pos = self.canvas.coords(self.id)
-        if pos[0] + self.x >= 0 and pos[2] + self.x <= self.canvas.winfo_width():
-            self.canvas.move(self.id, self.x, 0)
-        else:
-            self.x = 0
+        if is_valid_rect(pos):
+            if pos[0] + self.x >= 0 and pos[2] + self.x <= self.canvas.winfo_width():
+                self.canvas.move(self.id, self.x, 0)
+            else:
+                self.x = 0
         
         if self.bullet_cooldown > 0:
             self.bullet_cooldown -= 1
@@ -240,6 +254,8 @@ class Paddle:
         if not self.can_shoot:
             return
         pos = self.canvas.coords(self.id)
+        if not is_valid_rect(pos):
+            return
         x = (pos[0] + pos[2]) / 2
         y = pos[1]
         bullets.append(Bullet(self.canvas, x, y))
@@ -248,6 +264,8 @@ class Paddle:
 
     def grow(self):
         pos = self.canvas.coords(self.id)
+        if not is_valid_rect(pos):
+            return
         center_x = (pos[0] + pos[2]) / 2
         new_width = min(self.width + 30, 200)
         self.canvas.coords(self.id, center_x - new_width/2, pos[1], center_x + new_width/2, pos[3])
@@ -255,6 +273,8 @@ class Paddle:
 
     def shrink(self):
         pos = self.canvas.coords(self.id)
+        if not is_valid_rect(pos):
+            return
         center_x = (pos[0] + pos[2]) / 2
         new_width = max(self.width - 20, 50)
         self.canvas.coords(self.id, center_x - new_width/2, pos[1], center_x + new_width/2, pos[3])
@@ -262,6 +282,8 @@ class Paddle:
 
     def reset_size(self):
         pos = self.canvas.coords(self.id)
+        if not is_valid_rect(pos):
+            return
         center_x = (pos[0] + pos[2]) / 2
         self.width = self.base_width
         self.canvas.coords(self.id, center_x - self.width/2, pos[1], center_x + self.width/2, pos[3])
@@ -596,26 +618,31 @@ class Breakout(tkinter.Tk):
     def update_bullets(self):
         for bullet in self.bullets[:]:
             pos = bullet.draw()
-            if pos[1] <= 0:
+            if not is_valid_rect(pos) or pos[1] <= 0:
                 bullet.delete()
-                self.bullets.remove(bullet)
+                if bullet in self.bullets:
+                    self.bullets.remove(bullet)
                 continue
             
             for block in self.blocks[:]:
-                if is_intersect(pos, block.get_pos()):
+                block_pos = block.get_pos()
+                if is_intersect(pos, block_pos):
                     destroyed = block.hit()
                     if destroyed:
                         self.canvas.delete(block.id)
-                        self.blocks.remove(block)
+                        if block in self.blocks:
+                            self.blocks.remove(block)
                         self.paddle.score += block.score
                         if random.random() < 0.3:
-                            self.spawn_powerup_at(block.get_pos())
+                            self.spawn_powerup_at(block_pos)
                     bullet.delete()
                     if bullet in self.bullets:
                         self.bullets.remove(bullet)
                     break
 
     def spawn_powerup_at(self, block_pos):
+        if not is_valid_rect(block_pos):
+            return
         types = list(POWERUP_TYPES.keys())
         powerup_type = random.choice(types)
         x = (block_pos[0] + block_pos[2]) / 2
@@ -626,16 +653,18 @@ class Breakout(tkinter.Tk):
         for powerup in self.powerups[:]:
             pos = powerup.draw()
             
-            if pos[1] >= self.canvas.winfo_height():
+            if not is_valid_rect(pos) or pos[1] >= self.canvas.winfo_height():
                 powerup.delete()
-                self.powerups.remove(powerup)
+                if powerup in self.powerups:
+                    self.powerups.remove(powerup)
                 continue
             
             paddle_pos = self.canvas.coords(self.paddle.id)
             if is_intersect(pos, paddle_pos):
                 self.apply_powerup(powerup.type)
                 powerup.delete()
-                self.powerups.remove(powerup)
+                if powerup in self.powerups:
+                    self.powerups.remove(powerup)
 
     def loop(self):
         if not self.game_running:
